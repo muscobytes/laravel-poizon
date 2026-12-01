@@ -10,6 +10,16 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    services:
+      redis:
+        image: redis:7.4-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
     strategy:
       fail-fast: false
       matrix:
@@ -31,13 +41,14 @@ jobs:
       - uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php }}
-          extensions: pdo_sqlite, mbstring, dom, xml, xmlwriter, zip
+          extensions: pdo_sqlite, mbstring, dom, xml, xmlwriter, zip, redis
           coverage: none
           tools: composer:v2
       - run: composer validate --strict
       - run: composer update --with "orchestra/testbench:${{ matrix.testbench }}" --no-interaction --prefer-dist --no-progress
       - run: composer lint
-      - run: composer test
+      - run: composer test -- --do-not-cache-result
+      - run: php tests/redis-backoff.php
       - run: php tests/smoke.php
         env:
           LARAVEL_VERSION: ${{ matrix.laravel }}

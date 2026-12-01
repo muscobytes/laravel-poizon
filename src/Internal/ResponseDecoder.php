@@ -29,15 +29,15 @@ final class ResponseDecoder
             $code = null;
         }
         $error = new ErrorContext($context->operation, 'response', RequestState::ResponseReceived, $context->connection,
-            $context->authorizationId, $status, $code, operationId: $context->operationId);
-        if ($status === 429) {
+            $context->authorizationId, $status, $code, operationId: $context->operationId, attempts: $context->attempts);
+        if ($status === 429 || ($response->successful() && $code === 400010007)) {
             try {
                 $retry = $this->backoff->remember($response->header('Retry-After'));
             } catch (PoizonException $exception) {
                 throw $exception->withContext($error);
             }
             throw new RateLimitException(new ErrorContext($error->operation, 'response', RequestState::ResponseReceived,
-                $error->connection, $error->authorizationId, $status, $code, $retry, $error->operationId));
+                $error->connection, $error->authorizationId, $status, $code, $retry, $error->operationId, $error->attempts));
         }
         if ($status === 401) {
             throw new AuthorizationException(AuthorizationReason::Rejected, $error);

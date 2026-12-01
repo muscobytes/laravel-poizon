@@ -22,6 +22,7 @@ use Muscobytes\Poizon\Exceptions\CredentialStoreException;
 use Muscobytes\Poizon\Exceptions\PoizonException;
 use Muscobytes\Poizon\Exceptions\ProtocolException;
 use Muscobytes\Poizon\Exceptions\RateLimitException;
+use Muscobytes\Poizon\Exceptions\UnexpectedIntegrationException;
 use Muscobytes\Poizon\Internal\CredentialStore;
 use Muscobytes\Poizon\Internal\Diagnostics;
 use Muscobytes\Poizon\Models\PoizonAuthorization;
@@ -243,7 +244,7 @@ class AuthorizationManager
                 throw $exception;
             }
             $this->requireOAuth($lock, $authorization, AuthorizationReason::RefreshUncertain);
-        } catch (ConfigurationException|RateLimitException $exception) {
+        } catch (ConfigurationException|RateLimitException|UnexpectedIntegrationException $exception) {
             if ($exception->context->requestState === RequestState::NotSent) {
                 $this->store->transaction($lock, fn () => $authorization->forceFill(['refresh_pending' => false, 'refresh_attempt' => null])->save());
                 throw $exception;

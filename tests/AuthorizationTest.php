@@ -20,11 +20,15 @@ use Muscobytes\Poizon\Exceptions\AuthorizationException;
 use Muscobytes\Poizon\Exceptions\ConfigurationException;
 use Muscobytes\Poizon\Exceptions\CredentialStoreException;
 use Muscobytes\Poizon\Exceptions\ProtocolException;
+use Muscobytes\Poizon\Exceptions\RateLimitException;
 use Muscobytes\Poizon\Exceptions\TransportException;
+use Muscobytes\Poizon\Internal\Backoff;
+use Muscobytes\Poizon\Internal\Diagnostics;
 use Muscobytes\Poizon\Models\PoizonAuthorization;
 use Muscobytes\Poizon\PoizonClient;
 use Muscobytes\Poizon\Services\AuthorizationManager;
 use Muscobytes\Poizon\Services\OAuthClient;
+use Muscobytes\Poizon\Services\PoizonJsonTransport;
 
 class AuthorizationTest extends TestCase
 {
@@ -122,6 +126,50 @@ class AuthorizationTest extends TestCase
         $this->assertFalse(PoizonAuthorization::sole()->refresh_pending);
         $this->assertSame('active', PoizonAuthorization::sole()->status);
         $this->assertNull(PoizonAuthorization::sole()->problem_notified_at);
+        Http::assertNothingSent();
+    }
+
+    public function test_rate_limit_response_to_refresh_remains_uncertain_and_is_not_repeated(): void
+    {
+        $this->manager()->save('global', $this->tokens());
+        PoizonAuthorization::sole()->update(['access_token_expires_at' => now()->subMinute()]);
+        Http::fake(fn () => Http::response(['code' => 400010007, 'msg' => 'private-response']));
+        for ($i = 0; $i < 2; $i++) {
+            try {
+                $this->manager()->accessToken('global');
+                $this->fail();
+            } catch (AuthorizationException $e) {
+                $this->assertSame(AuthorizationReason::RefreshUncertain, $e->reason);
+            }
+        }
+        $this->assertTrue(PoizonAuthorization::sole()->refresh_pending);
+        Http::assertSentCount(1);
+    }
+
+    public function test_gate_after_pending_marker_clears_marker_without_revoking_tokens(): void
+    {
+        $this->manager()->save('global', $this->tokens());
+        PoizonAuthorization::sole()->update(['access_token_expires_at' => now()->subMinute()]);
+        $http = new class extends Factory
+        {
+            public function asJson()
+            {
+                (new Backoff)->remember('60');
+
+                return parent::asJson();
+            }
+        };
+        $http->preventStrayRequests();
+        $this->app->instance(PoizonJsonTransport::class, new PoizonJsonTransport($http, app(Diagnostics::class)));
+        try {
+            $this->manager()->accessToken('global');
+            $this->fail();
+        } catch (RateLimitException $e) {
+            $this->assertSame(RequestState::NotSent, $e->context->requestState);
+        }
+        $this->assertFalse(PoizonAuthorization::sole()->refresh_pending);
+        $this->assertNull(PoizonAuthorization::sole()->refresh_attempt);
+        $this->assertSame('active', PoizonAuthorization::sole()->status);
         Http::assertNothingSent();
     }
 

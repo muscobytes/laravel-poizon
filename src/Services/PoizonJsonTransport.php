@@ -11,6 +11,7 @@ use Muscobytes\Poizon\Enums\RequestState;
 use Muscobytes\Poizon\Exceptions\PoizonException;
 use Muscobytes\Poizon\Exceptions\TransportException;
 use Muscobytes\Poizon\Exceptions\UnexpectedIntegrationException;
+use Muscobytes\Poizon\Internal\Backoff;
 use Muscobytes\Poizon\Internal\Diagnostics;
 use Muscobytes\Poizon\Internal\RetryPolicy;
 
@@ -38,6 +39,14 @@ class PoizonJsonTransport
                 throw new UnexpectedIntegrationException(new ErrorContext($context->operation, 'http',
                     $attempt === 1 ? RequestState::NotSent : RequestState::PossiblySent, $context->connection,
                     $context->authorizationId, operationId: $context->operationId, attempts: $attempt - 1));
+            }
+            try {
+                (new Backoff)->check($context->operation);
+            } catch (PoizonException $exception) {
+                throw $exception->withContext(new ErrorContext($context->operation, 'http',
+                    $attempt === 1 ? RequestState::NotSent : RequestState::PossiblySent, $context->connection,
+                    $context->authorizationId, retryAfter: $exception->context->retryAfter,
+                    operationId: $context->operationId, attempts: $attempt - 1));
             }
             $httpContext = new ErrorContext($context->operation, 'http', RequestState::PossiblySent, $context->connection,
                 $context->authorizationId, operationId: $context->operationId, attempts: $attempt);
