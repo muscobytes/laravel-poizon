@@ -3,7 +3,7 @@
 ## Связанные документы
 
 - [Бэклог](../README.md).
-- [Общий backoff](../../0003-rate-limit-backoff/tasks/04-handle-poizon-rate-limit.md).
+- [Общий backoff](../../0003-rate-limit-backoff/tasks/completed/04-handle-poizon-rate-limit.md).
 - [Подтверждение контракта квот](./05-confirm-poizon-quota-contract.md).
 - [Приёмка и выпуск](./07-release-poizon-rate-limits.md).
 
