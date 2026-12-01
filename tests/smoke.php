@@ -1,6 +1,6 @@
 <?php
 
-// Run locally with no argument, or verify Packagist with: LARAVEL_VERSION=13 php tests/smoke.php 0.1.2.
+// Run locally with no argument, or verify Packagist with: LARAVEL_VERSION=13 php tests/smoke.php 0.2.0.
 $root = dirname(__DIR__);
 $publishedVersion = $argv[1] ?? null;
 $laravelVersion = getenv('LARAVEL_VERSION') ?: '12';
@@ -8,7 +8,7 @@ if (! in_array($laravelVersion, ['12', '13'], true)) {
     throw new InvalidArgumentException('Expected LARAVEL_VERSION to be 12 or 13.');
 }
 if ($publishedVersion !== null && ! preg_match('/^\d+\.\d+\.\d+$/D', $publishedVersion)) {
-    throw new InvalidArgumentException('Expected a stable release version such as 0.1.2.');
+    throw new InvalidArgumentException('Expected a stable release version such as 0.2.0.');
 }
 $temporary = sys_get_temp_dir().'/laravel-poizon-smoke-'.bin2hex(random_bytes(8));
 mkdir($temporary, 0700, true);

@@ -5,16 +5,20 @@ Poizon Open Platform для Laravel 12 / PHP 8.2+ и Laravel 13 / PHP 8.3+. Name
 ## Установка и конфигурация
 
 ```sh
-composer require muscobytes/laravel-poizon:^0.1.3
+composer require muscobytes/laravel-poizon:^0.2.0
 php artisan vendor:publish --tag=poizon-config
 php artisan migrate
 ```
 
-ServiceProvider подключается через Laravel auto-discovery. Требования: Laravel 12 с PHP 8.2+ либо Laravel 13 с PHP 8.3+, PDO-драйвер выбранной базы данных и cache store с поддержкой атомарных locks. OAuth-токены шифруются ключом приложения `APP_KEY`; сохраните его при переносе существующей базы.
+ServiceProvider подключается через Laravel auto-discovery. Требования: Laravel 12 с PHP 8.2+ либо Laravel 13 с PHP 8.3+, PDO-драйвер выбранной базы данных и default cache store `redis` или `database` для общего backoff (условия — ниже). Для durable OAuth дополнительно используется database cache lock. OAuth-токены шифруются ключом приложения `APP_KEY`; сохраните его при переносе существующей базы.
 
 Сохраняются переменные `POIZON_OPEN_APP_KEY`, `POIZON_OPEN_APP_SECRET`, `POIZON_OPEN_BASE_URL` (только `https://open.poizon.com`), `POIZON_OPEN_REDIRECT_URI`, `POIZON_OPEN_LANGUAGE` (`en`), `POIZON_OPEN_TIME_ZONE` (`Asia/Shanghai`), `POIZON_OPEN_CALLBACK_URL`. Конфигурация находится в `poizon.open_platform`. Одно приложение Poizon на сервис, любое количество подключений. Redirect URI — абсолютный HTTPS URL без userinfo, query и fragment; он проверяется при построении URL авторизации и не требуется для refresh.
 
 Проверки конфигурации выполняются при операции. Регистрация пакета, `artisan list` и `config:cache` не требуют заполненных production credentials.
+
+### Переход с 0.1.x на 0.2.0
+
+`400010007` в успешном HTTP-ответе теперь вызывает `RateLimitException` вместо `ApiException`; обработчики ошибок должны учитывать этот тип. Отсутствующий или некорректный `Retry-After` устанавливает паузу 60 секунд. Поддержка общего backoff ограничена Redis и database cache; array остаётся только для однопроцессных тестов, остальные backend дают безопасный отказ при попытке сохранить backoff. Для Redis нужны версия 6.2+, Lua/`SET EXAT` и отключённые serializer/compression клиента. При обновлении зависимого приложения `^0.1.x` следует явно заменить на `^0.2.0`; обновление потребителей выполняется отдельно.
 
 ## Публичный контракт и DTO
 
@@ -117,7 +121,13 @@ HTTP 401 отклоняет только использованную верси
 
 Повторы выполняются только для явно обозначенных чтений и только при `ConnectionException` непосредственно в отправке. Подпись и timestamp формируются заново, credentials сохраняются. Покупка, OAuth exchange/refresh, ошибки credentials/подготовки/подписи, HTTP 4xx/5xx, повреждённые ответы и бизнес-отказы не повторяются. Timeout отправки ≤15 с, connect timeout ≤10 с. Политика применяется на уровне HTTP-транспорта.
 
-HTTP 429 устанавливает общий backoff приложения по `Retry-After` независимо от retry-флага. `POIZON_HTTP_RETRY_ENABLED=true` включает повторы; `false` отключает их. Значение по умолчанию в самом пакете остаётся false.
+HTTP 429 и успешный HTTP-ответ (включая 200) со строго целочисленным `code=400010007` вызывают `RateLimitException` и устанавливают общий backoff независимо от retry-флага. Текст `msg` не участвует в классификации; код не доказывает суточную квоту. `Retry-After` принимает секунды и строгую дату вида `Tue, 01 Dec 2026 10:02:00 GMT`; отсутствие, пустота, невозможная дата, переполнение или другой некорректный заголовок дают **60 секунд** (политика SDK). Ноль и дата в прошлом не создают новую задержку. Уже активный больший deadline сохраняется; `retryAfter` исключения отражает оставшееся время итогового gate.
+
+Backoff хранится в default cache под ключом `poizon-open-backoff:` + SHA-256 от `app_key`, с обычным cache prefix. Он общий между global/fast, авторизациями и экземплярами SDK с одинаковым app key. Всем воркерам нужны одинаковые store, backend, Redis DB/DB connection и prefix. Для межпроцессной атомарности поддерживаются Redis (Lua `GET`/`SET EXAT`, Redis 6.2+, PhpRedis/Predis без serializer/compression) и database cache (одна connection для cache и locks, таблицы cache/cache_locks, без внешней транзакции). Database использует короткий mutex `:mutex` на 5 секунд, ожидание захвата не более 1 секунды и блокировку строки в транзакции с проверкой owner/lease; запоздавший владелец не может перезаписать новый deadline. Redis не использует lease: максимум и TTL меняются одним Lua-вызовом. Array cache поддерживается только в одном процессе. Остальные backend, некорректный deadline, ошибки cache/lock и потеря lease дают безопасный `UnexpectedIntegrationException`; исходная ошибка backend не включается в цепочку. Deadline — целое число или строка цифр в диапазоне 0…2147483647, TTL истекает на deadline; удаление cache вручную снимает gate.
+
+Gate проверяется до credentials и непосредственно перед каждой отправкой в общем транспорте, включая существующие сетевые retry. До первой отправки отказ имеет `NotSent`, attempts=0; после сетевой попытки — `PossiblySent` с фактическим attempts. Автоповторы rate limit и ожидание истечения gate не добавлены. Уже отправленные запросы и гонка между последней проверкой и отправкой не отменяются. Ошибка refresh после отправки сохраняет защиту неопределённой ротации; отказ до отправки очищает pending-маркер.
+
+`POIZON_HTTP_RETRY_ENABLED=true` включает повторы; `false` отключает их. Значение по умолчанию в самом пакете остаётся false.
 
 ## OAuth, миграции и scheduler
 
