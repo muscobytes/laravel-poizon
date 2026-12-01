@@ -9,6 +9,8 @@ use Muscobytes\Poizon\Data\CredentialSnapshot;
 use Muscobytes\Poizon\Data\Requests\SkuListQuery;
 use Muscobytes\Poizon\Data\Requests\SkuPriceQuery;
 use Muscobytes\Poizon\Data\Requests\SpuListQuery;
+use Muscobytes\Poizon\Data\Sku;
+use Muscobytes\Poizon\Data\SkuPrice;
 use Muscobytes\Poizon\Data\Spu;
 use Muscobytes\Poizon\Exceptions\InvalidRequestException;
 use Muscobytes\Poizon\Exceptions\ProtocolException;
@@ -174,6 +176,90 @@ class CatalogSyncTest extends TestCase
         $this->assertSame([], $prices->data->items[2]->extraFields['supplementPrice']);
         Http::assertSent(fn ($request) => ($request->data()['modifyStartTime'] ?? null) === 1787181701000);
         Http::assertSentCount(2);
+    }
+
+    public function test_price_batch_accepts_200_ids_through_both_creation_paths(): void
+    {
+        $ids = range(1, 200);
+        foreach ([new SkuPriceQuery(dwSkuIds: $ids), SkuPriceQuery::fromArray(['dwSkuIds' => $ids])] as $query) {
+            $this->assertSame(['dwSkuIds' => $ids], $query->parameters());
+        }
+    }
+
+    public static function priceQueryCreationPaths(): array
+    {
+        return [['constructor'], ['fromArray']];
+    }
+
+    #[DataProvider('priceQueryCreationPaths')]
+    public function test_price_batch_rejects_201_ids(string $path): void
+    {
+        $this->expectException(InvalidRequestException::class);
+        $path === 'constructor'
+            ? new SkuPriceQuery(dwSkuIds: range(1, 201))
+            : SkuPriceQuery::fromArray(['dwSkuIds' => range(1, 201)]);
+    }
+
+    public static function priceForms(): array
+    {
+        return [
+            'positive' => [['minBidPrice' => '36600'], '36600', true],
+            'precision' => [['minBidPrice' => '9007199254740993.00100'], '9007199254740993.00100', true],
+            'zero' => [['minBidPrice' => '0'], '0', true],
+            'negative' => [['minBidPrice' => '-100'], '-100', true],
+            'integer' => [['minBidPrice' => 36600], '36600', true],
+            'integer zero' => [['minBidPrice' => 0], '0', true],
+            'integer negative' => [['minBidPrice' => -100], '-100', true],
+            'null' => [['minBidPrice' => null], null, true],
+            'absent' => [[], null, false],
+        ];
+    }
+
+    #[DataProvider('priceForms')]
+    public function test_price_dtos_preserve_exact_value_and_presence(array $fields, ?string $expected, bool $present): void
+    {
+        foreach ([Sku::class, SkuPrice::class] as $class) {
+            $dto = $class::fromArray(['dwSkuId' => '65412648', 'distStatus' => 'PRODUCT_OFF'] + $fields);
+            $this->assertSame($expected, $dto->minBidPrice);
+            $this->assertSame($present, $dto->has('minBidPrice'));
+            $this->assertSame($present, in_array('minBidPrice', $dto->fields(), true));
+            $this->assertSame('PRODUCT_OFF', $dto->extraFields['distStatus']);
+        }
+    }
+
+    #[DataProvider('querySkuValues')]
+    public function test_has_price_serialization_preserves_booleans_and_omits_constructor_null(?bool $value): void
+    {
+        $parameters = ['dwSkuIds' => [65412648]];
+        if ($value !== null) {
+            $parameters['hasPrice'] = $value;
+        }
+        foreach ([new SkuPriceQuery(dwSkuIds: [65412648], hasPrice: $value), SkuPriceQuery::fromArray($parameters)] as $query) {
+            $this->assertSame($parameters, $query->parameters());
+            $this->mockAuthorization();
+            Http::fake(fn () => Http::response(['code' => 200, 'data' => ['items' => []]]));
+            app(PoizonClient::class)->querySkuBidPrice(AuthorizationReference::forConnection('catalog-global'), $query);
+            Http::assertSent(function ($request) use ($value) {
+                $body = $request->data();
+                $sign = $body['sign'];
+                unset($body['sign']);
+
+                return ($value === null ? ! array_key_exists('hasPrice', $body) : $body['hasPrice'] === $value)
+                    && $sign === (new PoizonOpenPlatformSigner)->sign($body, 'test-secret');
+            });
+        }
+    }
+
+    public function test_dist_status_is_rejected_by_catalog_and_price_queries(): void
+    {
+        foreach ([SpuListQuery::class, SkuListQuery::class, SkuPriceQuery::class] as $class) {
+            try {
+                $class::fromArray(['distStatus' => 'PRODUCT_OFF'] + ($class === SkuPriceQuery::class ? ['dwSkuIds' => [65412648]] : []));
+                $this->fail('Deprecated status filter was accepted.');
+            } catch (InvalidRequestException) {
+                $this->addToAssertionCount(1);
+            }
+        }
     }
 
     public static function priceFilters(): array
