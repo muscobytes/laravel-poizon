@@ -25,7 +25,7 @@ final readonly class ErrorContext
     {
         return array_filter([
             'operation' => in_array($this->operation, array_column(Operation::cases(), 'name'), true) ? $this->operation : 'unknown',
-            'stage' => in_array($this->stage, ['preparation', 'credentials', 'signing', 'http', 'response', 'storage', 'mutex'], true) ? $this->stage : 'unknown',
+            'stage' => in_array($this->stage, ['preparation', 'credentials', 'signing', 'admission', 'http', 'response', 'storage', 'mutex'], true) ? $this->stage : 'unknown',
             'request_state' => $this->requestState->value,
             'connection' => ConnectionName::valid($this->connection) ? $this->connection : null,
             'authorization_id' => $this->authorizationId,

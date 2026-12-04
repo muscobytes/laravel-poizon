@@ -41,13 +41,20 @@ jobs:
       - uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php }}
-          extensions: pdo_sqlite, mbstring, dom, xml, xmlwriter, zip, redis
+          extensions: pdo_sqlite, mbstring, dom, xml, xmlwriter, zip, redis, curl, openssl
           coverage: none
           tools: composer:v2
       - run: composer validate --strict
       - run: composer update --with "orchestra/testbench:${{ matrix.testbench }}" --no-interaction --prefer-dist --no-progress
       - run: composer lint
+      - name: Verify native admission support on PHP 8.4 and 8.5
+        if: matrix.php == '8.4' || matrix.php == '8.5'
+        run: |
+          php -r 'exit(defined("CURLOPT_PREREQFUNCTION") && function_exists("curl_setopt_array") && extension_loaded("openssl") && function_exists("proc_open") ? 0 : 1);'
       - run: composer test -- --do-not-cache-result
+      - name: Verify safe refusal with curl_setopt_array disabled
+        if: matrix.php == '8.4' || matrix.php == '8.5'
+        run: php -d disable_functions=curl_setopt_array vendor/bin/phpunit --do-not-cache-result --filter test_unavailable_native_admission_fails_before_network
       - run: php tests/redis-backoff.php
       - run: php tests/smoke.php
         env:

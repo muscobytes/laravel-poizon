@@ -1,6 +1,6 @@
 <?php
 
-// Run locally with no argument, or verify Packagist with: LARAVEL_VERSION=13 php tests/smoke.php 0.2.0.
+// Run locally with no argument, or verify Packagist with: LARAVEL_VERSION=13 php tests/smoke.php 0.3.0.
 $root = dirname(__DIR__);
 $publishedVersion = $argv[1] ?? null;
 $laravelVersion = getenv('LARAVEL_VERSION') ?: '12';
@@ -40,7 +40,15 @@ try {
         if ($archive->open($temporary.'/package.zip') !== true) {
             throw new RuntimeException('Cannot open package archive.');
         }
-        foreach (['src/PoizonServiceProvider.php', 'config/poizon.php', 'database/migrations/2026_11_17_210000_create_poizon_authorizations.php', 'LICENSE', 'README.md'] as $file) {
+        foreach ([
+            'src/PoizonServiceProvider.php',
+            'src/Contracts/CatalogRequestAdmission.php',
+            'src/Data/CatalogRequestAttempt.php',
+            'config/poizon.php',
+            'database/migrations/2026_11_17_210000_create_poizon_authorizations.php',
+            'LICENSE',
+            'README.md',
+        ] as $file) {
             if ($archive->locateName($file) === false) {
                 throw new RuntimeException('Missing distribution file: '.$file);
             }
@@ -86,6 +94,18 @@ try {
     run([PHP_BINARY, 'artisan', 'config:cache'], $application);
     file_put_contents($application.'/check-package.php', <<<'PHP'
 <?php
+
+use Illuminate\Support\Facades\Http;
+use Muscobytes\Poizon\Contracts\CatalogRequestAdmission;
+use Muscobytes\Poizon\Data\AuthorizationReference;
+use Muscobytes\Poizon\Data\CatalogRequestAttempt;
+use Muscobytes\Poizon\Data\TokenSet;
+use Muscobytes\Poizon\Enums\Operation;
+use Muscobytes\Poizon\Enums\RequestState;
+use Muscobytes\Poizon\Exceptions\RequestAdmissionException;
+use Muscobytes\Poizon\PoizonClient;
+use Muscobytes\Poizon\Services\AuthorizationManager;
+
 require __DIR__.'/vendor/autoload.php';
 $app = require __DIR__.'/bootstrap/app.php';
 $kernel = $app->make(Illuminate\Contracts\Console\Kernel::class);
@@ -125,6 +145,42 @@ if (($argv[1] ?? '') !== '') {
 }
 if (explode('.', Illuminate\Foundation\Application::VERSION)[0] !== ($argv[2] ?? '')) {
     throw new RuntimeException('Unexpected Laravel version.');
+}
+$published = $argv[1] ?? '';
+if ($published === '' || version_compare($published, '0.3.0', '>=')) {
+    $app['config']->set('poizon.open_platform.app_key', 'smoke-test-app-key');
+    $app['config']->set('poizon.open_platform.app_secret', 'smoke-test-app-secret');
+    $app->make(AuthorizationManager::class)->save('global', new TokenSet(
+        'smoke-open-id', 'smoke-access-token', 'smoke-refresh-token',
+        new DateTimeImmutable('+1 hour'), new DateTimeImmutable('+2 hours'), 'all',
+    ));
+    $admission = new class implements CatalogRequestAdmission
+    {
+        public ?CatalogRequestAttempt $attempt = null;
+
+        public bool $backoffAllows = false;
+
+        public function admit(CatalogRequestAttempt $attempt): bool
+        {
+            $this->attempt = $attempt;
+            $this->backoffAllows = $attempt->checkBackoff();
+
+            return false;
+        }
+    };
+    $app->instance(CatalogRequestAdmission::class, $admission);
+    Http::fake(['*querySkuList' => Http::response(['code' => 200, 'data' => ['skuList' => []]])]);
+    try {
+        $app->make(PoizonClient::class)->querySkuList(AuthorizationReference::forConnection('global'));
+        throw new RuntimeException('The installed catalog admission must be able to refuse an attempt.');
+    } catch (RequestAdmissionException $exception) {
+        if ($exception->context->requestState !== RequestState::NotSent || $exception->context->attempts !== 0
+            || $admission->attempt?->operation !== Operation::SkuList || $admission->attempt->connection !== 'global'
+            || $admission->attempt->attempt !== 1 || ! $admission->backoffAllows || Http::recorded()->isNotEmpty()) {
+            throw new RuntimeException('The installed catalog admission returned an unexpected result.');
+        }
+    }
+    echo "Catalog admission smoke passed.\n";
 }
 echo 'Laravel version: '.Illuminate\Foundation\Application::VERSION."\n";
 echo 'Installed package version: '.$installed."\n";
