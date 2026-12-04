@@ -5,7 +5,7 @@ Poizon Open Platform для Laravel 12 / PHP 8.2+ и Laravel 13 / PHP 8.3+. Name
 ## Установка и конфигурация
 
 ```sh
-composer require muscobytes/laravel-poizon:^0.2.0
+composer require muscobytes/laravel-poizon:^0.3.0
 php artisan vendor:publish --tag=poizon-config
 php artisan migrate
 ```
@@ -22,7 +22,7 @@ ServiceProvider подключается через Laravel auto-discovery. Тр
 
 ## Публичный контракт и DTO
 
-Публичная поверхность: `PoizonClient`, `Services\OAuthClient`, `Services\AuthorizationManager`, классы `Data`, исключения, `Events\OAuthFailed`, `Contracts\AuthorizationRequiredNotifier` и binding `poizon.logger`. HTTP-helper `Services\PoizonJsonTransport` возвращает DTO `Data\TransportResult` с техническим HTTP-ответом, без бизнес-интерпретации. Его, как и другие DTO, нельзя передавать целиком в логи. Классы `Internal`, signer и Eloquent-модели являются деталями реализации, их методы не являются контрактом приложения.
+Публичная поверхность: `PoizonClient`, `Services\OAuthClient`, `Services\AuthorizationManager`, классы `Data`, исключения, `Events\OAuthFailed`, `Contracts\AuthorizationRequiredNotifier`, `Contracts\CatalogRequestAdmission` и binding `poizon.logger`. HTTP-helper `Services\PoizonJsonTransport` возвращает DTO `Data\TransportResult` с техническим HTTP-ответом, без бизнес-интерпретации. Его, как и другие DTO, нельзя передавать целиком в логи. Классы `Internal`, signer и Eloquent-модели являются деталями реализации, их методы не являются контрактом приложения.
 
 Операции API возвращают `final readonly` DTO:
 
@@ -95,7 +95,7 @@ $tracking = $client->queryLogisticsTrace($pinned, $savedCustomerOrderNo);
 
 ## Ошибки
 
-Общий тип — `Exceptions\PoizonException`. Конкретные типы: `InvalidRequestException`, `ConfigurationException`, `TransportException`, `HttpException`, `RateLimitException`, `ApiException`, `ProtocolException`, `AuthorizationException`, `CredentialStoreException`, `UnexpectedIntegrationException`.
+Общий тип — `Exceptions\PoizonException`. Конкретные типы: `InvalidRequestException`, `ConfigurationException`, `RequestAdmissionException`, `TransportException`, `HttpException`, `RateLimitException`, `ApiException`, `ProtocolException`, `AuthorizationException`, `CredentialStoreException`, `UnexpectedIntegrationException`.
 
 Корректный бизнес-код отказа любой операции вызывает `ApiException`, в том числе для закреплённой авторизации. `response()` возвращает `ApiErrorResponse` с очищенными данными, отдельно от диагностического `context`. Решение о подтверждённом отказе покупки принимает приложение. Ошибка структуры не становится бизнес-отказом.
 
