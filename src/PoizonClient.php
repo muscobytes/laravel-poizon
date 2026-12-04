@@ -53,12 +53,12 @@ class PoizonClient
         return $this->request($authorization, Operation::Balance, [], $context);
     }
 
-    public function querySkuList(AuthorizationReference $authorization, SkuListQuery $request = new SkuListQuery, ?CallContext $context = null): SkuListResponse
+    public function querySkuList(AuthorizationReference $authorization, #[\SensitiveParameter] SkuListQuery $request = new SkuListQuery, ?CallContext $context = null): SkuListResponse
     {
         return $this->request($authorization, Operation::SkuList, $request->parameters(), $context);
     }
 
-    public function querySpuList(AuthorizationReference $authorization, SpuListQuery $request = new SpuListQuery, ?CallContext $context = null): SpuListResponse
+    public function querySpuList(AuthorizationReference $authorization, #[\SensitiveParameter] SpuListQuery $request = new SpuListQuery, ?CallContext $context = null): SpuListResponse
     {
         return $this->request($authorization, Operation::SpuList, $request->parameters(), $context);
     }
@@ -68,7 +68,7 @@ class PoizonClient
         return $this->request($authorization, Operation::SkuDetail, $request->parameters(), $context);
     }
 
-    public function querySkuBidPrice(AuthorizationReference $authorization, SkuPriceQuery $request, ?CallContext $context = null): SkuPricesResponse
+    public function querySkuBidPrice(AuthorizationReference $authorization, #[\SensitiveParameter] SkuPriceQuery $request, ?CallContext $context = null): SkuPricesResponse
     {
         return $this->request($authorization, Operation::SkuPrices, $request->parameters(), $context);
     }

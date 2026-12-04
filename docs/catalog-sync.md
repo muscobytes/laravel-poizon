@@ -37,6 +37,45 @@ $incremental = $client->querySkuList($authorization, new SkuListQuery(
 
 Приложение сохраняет курсор после успешной записи страницы, watermark — после успешного завершения всего окна. Обход, блокировки параллельных запусков, перекрытие окон и устранение повторов остаются его обязанностью; SDK возвращает ровно одну страницу. Переменные примеров — сохранённое состояние приложения, а не новые настройки SDK.
 
+## Лимитер запросов приложения
+
+Чтобы подключить общий лимитер приложения, зарегистрируйте реализацию `CatalogRequestAdmission` в контейнере Laravel. SDK вызывает её перед каждой отправкой `querySpuList`, `querySkuList` и `querySkuBidPrice`, включая сетевые повторы. Контекст содержит `Operation`, имя подключения (`null` при обращении по ID авторизации), ID авторизации, номер готовящейся попытки с единицы и ID операции. Хранилище, алгоритм и метрики лимитера определяет приложение.
+
+В примере `CatalogLimiter` и `CatalogMetrics` принадлежат приложению. Лимитер выполняет переданную функцию после ожидания, непосредственно перед фиксацией слота. Если `checkBackoff()` вернул `false`, лимитер освобождает слот без подтверждения и возвращает `false`. Так общий backoff, активированный другим каналом во время ожидания, остановит запрос до фиксации допуска.
+
+```php
+use App\Poizon\CatalogLimiter;
+use App\Poizon\CatalogMetrics;
+use Muscobytes\Poizon\Contracts\CatalogRequestAdmission;
+use Muscobytes\Poizon\Data\CatalogRequestAttempt;
+
+// В методе register() провайдера приложения.
+$this->app->bind(CatalogRequestAdmission::class, function ($app) {
+    return new class($app->make(CatalogLimiter::class), $app->make(CatalogMetrics::class)) implements CatalogRequestAdmission
+    {
+        public function __construct(private CatalogLimiter $limiter, private CatalogMetrics $metrics) {}
+
+        public function admit(CatalogRequestAttempt $attempt): bool
+        {
+            $started = hrtime(true);
+            try {
+                return $this->limiter->awaitAndConfirm($attempt->connection, $attempt->authorizationId, $attempt->checkBackoff(...));
+            } finally {
+                $this->metrics->observeWaitMs($attempt->operation, (hrtime(true) - $started) / 1e6);
+            }
+        }
+    };
+});
+```
+
+Нативный допуск требует PHP 8.4+, расширение `ext-curl` и libcurl 7.80+ с `CURLOPT_PREREQFUNCTION`. Вызов происходит после установки соединения и, для HTTPS, после TLS-рукопожатия, перед отправкой HTTP-заголовков и тела. Если среда не поддерживает эту точку, SDK завершает операцию с `ConfigurationException` до отправки. Расширение включается регистрацией реализации и распространяется на три указанных метода. [PHP](https://www.php.net/manual/en/migration84.new-features.php#migration84.new-features.curl) · [libcurl](https://curl.se/libcurl/c/CURLOPT_PREREQFUNCTION.html)
+
+Параметр запроса Guzzle `handler` перенаправляет отправку в другой транспорт. При включённом допуске SDK отклоняет такую настройку с `ConfigurationException` до отправки.
+
+`false` завершает вызов с `RequestAdmissionException`. Активный общий backoff даёт `RateLimitException` с оставшимся `retryAfter`. Сбой в реализации лимитера даёт безопасный `UnexpectedIntegrationException`. При отказе на первой попытке получите `requestState=not_sent` и `attempts=0`. При отказе после сетевой попытки получите `possibly_sent` и число уже начавшихся попыток. SDK завершает операцию без автоматического повтора этих отказов.
+
+В тестах можно использовать `Http::fake()` и `Http::preventStrayRequests()` без нативного транспорта. Для совпавшего фейка Laravel сначала выбирает ответ, а допуск выполняется перед его записью и передачей вызывающему коду. Для проверки отказа настройте `admit()` на возврат `false` и проверьте `RequestAdmissionException` и `Http::assertNothingSent()`.
+
 ## Временные окна
 
 Живой спайк на Global подтвердил для SPU и SKU условие `modifyStartTime <= modifyTime <= modifyEndTime`: UTC timestamp в миллисекундах, обе границы включены. Проверены попадание записи на `T`, исключение на `T±1` с другой стороны границы и работа каждой одиночной границы. `[T,T]` возвращает запись; обратное окно вернуло успешный пустой список; начало `0` принято. Сервер не исправляет переданные вместо миллисекунд секунды.
