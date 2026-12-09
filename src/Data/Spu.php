@@ -29,6 +29,6 @@ final readonly class Spu extends Record
             $values['distSpuId'] = (string) $values['distSpuId'];
         }
 
-        return Hydrator::record(self::class, $values, ['styleId' => 'string', 'dwSpuId' => 'id', 'distSpuId' => 'string', 'dwSpuTitle' => 'string', 'distSpuTitle' => 'string', 'distBrandName' => 'string', 'title' => 'string', 'image' => 'string', 'skuList' => 'list:Sku']);
+        return Hydrator::record(self::class, $values, ['styleId' => 'string', 'dwSpuId' => 'signed_id', 'distSpuId' => 'string', 'dwSpuTitle' => 'string', 'distSpuTitle' => 'string', 'distBrandName' => 'string', 'title' => 'string', 'image' => 'string', 'skuList' => 'list:Sku']);
     }
 }

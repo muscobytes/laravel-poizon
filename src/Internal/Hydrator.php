@@ -60,6 +60,7 @@ final class Hydrator
             'int' => is_int($value),
             'bool' => is_bool($value),
             'id' => (is_int($value) || is_string($value)) && preg_match('/^\d+$/D', (string) $value),
+            'signed_id' => (is_int($value) || is_string($value)) && preg_match('/^-?[0-9]+$/D', (string) $value),
             'decimal' => (is_int($value) || is_string($value)) && preg_match('/^-?\d{1,30}(?:\.\d{1,12})?$/D', (string) $value),
             'money_decimal' => is_string($value) && preg_match('/^-?\d{1,30}(?:\.\d{1,12})?$/D', $value),
             'currency' => is_string($value) && preg_match('/^[A-Z]{3}$/D', $value),
@@ -77,6 +78,6 @@ final class Hydrator
             throw new ProtocolException;
         }
 
-        return in_array($type, ['id', 'decimal'], true) ? (string) $value : $value;
+        return in_array($type, ['id', 'signed_id', 'decimal'], true) ? (string) $value : $value;
     }
 }

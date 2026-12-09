@@ -158,6 +158,49 @@ class CatalogSyncTest extends TestCase
         $this->assertFalse($spu->skuList[0]->has('minBidPrice'));
     }
 
+    public function test_spu_page_preserves_negative_product_ids_and_pagination(): void
+    {
+        $this->mockAuthorization();
+        Http::fake(fn () => Http::response([
+            'code' => 200,
+            'data' => [
+                'spuList' => [
+                    ['id' => 172698469, 'dwSpuId' => -1111, 'skuList' => [['dwSkuId' => -1111]]],
+                    ['id' => 172698470, 'dwSpuId' => '-1112', 'skuList' => [['dwSkuId' => '-1112']]],
+                    ['id' => 172698471, 'dwSpuId' => 10903, 'skuList' => [['dwSkuId' => 65412648]]],
+                ],
+                'lastId' => 172698471,
+                'hasMore' => true,
+                'total' => 100,
+            ],
+        ]));
+
+        $data = app(PoizonClient::class)->querySpuList(
+            AuthorizationReference::forConnection('catalog-global'),
+            new SpuListQuery(startId: 172637498, pageSize: 50, querySku: true),
+        )->data;
+
+        $this->assertSame([172698469, 172698470, 172698471], array_map(static fn (Spu $spu) => $spu->extraFields['id'], $data->spuList));
+        $this->assertSame(['-1111', '-1112', '10903'], array_column($data->spuList, 'dwSpuId'));
+        $this->assertSame([['-1111'], ['-1112'], ['65412648']], array_map(static fn (Spu $spu): array => array_column($spu->skuList, 'dwSkuId'), $data->spuList));
+        $this->assertSame('172698471', $data->lastId);
+        $this->assertTrue($data->hasMore);
+        $this->assertSame(100, $data->total);
+    }
+
+    public function test_spu_page_rejects_a_negative_cursor(): void
+    {
+        $this->mockAuthorization();
+        Http::fake(fn () => Http::response(['code' => 200, 'data' => ['spuList' => [], 'lastId' => -1]]));
+
+        try {
+            app(PoizonClient::class)->querySpuList(AuthorizationReference::forConnection('catalog-global'));
+            $this->fail('A negative cursor was accepted.');
+        } catch (ProtocolException $exception) {
+            $this->assertSame('lastId', $exception->field);
+        }
+    }
+
     public function test_sku_window_and_price_fixtures_preserve_no_price_without_claiming_delisting(): void
     {
         $this->mockAuthorization();
