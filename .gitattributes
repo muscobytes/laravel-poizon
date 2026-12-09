@@ -1,5 +1,6 @@
 * text=auto eol=lf
 /vendor export-ignore
+/docs export-ignore
 /composer.lock export-ignore
 /.phpunit* export-ignore
 /.env* export-ignore
