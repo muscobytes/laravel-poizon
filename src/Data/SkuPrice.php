@@ -18,6 +18,6 @@ final readonly class SkuPrice extends Record
 
     public static function fromArray(#[\SensitiveParameter] array $values): self
     {
-        return Hydrator::record(self::class, $values, ['dwSkuId' => 'id', 'distSkuId' => 'string', 'minBidPrice' => 'decimal', 'fulfillmentMode' => 'string']);
+        return Hydrator::record(self::class, $values, ['dwSkuId' => 'signed_id', 'distSkuId' => 'string', 'minBidPrice' => 'decimal', 'fulfillmentMode' => 'string']);
     }
 }

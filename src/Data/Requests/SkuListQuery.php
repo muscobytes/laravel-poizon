@@ -6,7 +6,7 @@ use Muscobytes\Poizon\Internal\InputValidator;
 
 final readonly class SkuListQuery extends Query
 {
-    private const SCHEMA = ['startId' => 'long', 'pageSize' => 'page', 'dwSpuId' => 'longs', 'dwSkuId' => 'longs', 'distSpuId' => 'strings', 'distSkuId' => 'strings', 'hasPrice' => 'bool', 'distPlatform' => 'string', 'modifyStartTime' => 'long', 'modifyEndTime' => 'long'];
+    private const SCHEMA = ['startId' => 'long', 'pageSize' => 'page', 'dwSpuId' => 'signed_longs', 'dwSkuId' => 'signed_longs', 'distSpuId' => 'strings', 'distSkuId' => 'strings', 'hasPrice' => 'bool', 'distPlatform' => 'string', 'modifyStartTime' => 'long', 'modifyEndTime' => 'long'];
 
     private array $parameters;
 

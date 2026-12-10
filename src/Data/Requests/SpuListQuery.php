@@ -6,7 +6,7 @@ use Muscobytes\Poizon\Internal\InputValidator;
 
 final readonly class SpuListQuery extends Query
 {
-    private const SCHEMA = ['startId' => 'long', 'pageSize' => 'page', 'dwSpuId' => 'longs', 'distSpuId' => 'strings', 'distPlatform' => 'string', 'querySku' => 'bool', 'modifyStartTime' => 'long', 'modifyEndTime' => 'long'];
+    private const SCHEMA = ['startId' => 'long', 'pageSize' => 'page', 'dwSpuId' => 'signed_longs', 'distSpuId' => 'strings', 'distPlatform' => 'string', 'querySku' => 'bool', 'modifyStartTime' => 'long', 'modifyEndTime' => 'long'];
 
     private array $parameters;
 

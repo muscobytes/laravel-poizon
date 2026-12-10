@@ -5,7 +5,7 @@ Poizon Open Platform для Laravel 12 / PHP 8.2+ и Laravel 13 / PHP 8.3+. Name
 ## Установка и конфигурация
 
 ```sh
-composer require muscobytes/laravel-poizon:^0.3.0
+composer require muscobytes/laravel-poizon:^0.3.2
 php artisan vendor:publish --tag=poizon-config
 php artisan migrate
 ```
@@ -44,6 +44,8 @@ ServiceProvider подключается через Laravel auto-discovery. Тр
 DTO не являются legacy-массивами и не выполняют финансовые действия. Приложение реализует явное преобразование DTO в свой прежний формат.
 
 Начиная с `0.1.1` доступны временные фильтры списков и `SpuListQuery::querySku`. По ответу Poizon от 01.12.2026 изменение цены не гарантирует обновления `modifyTime`. Цены периодически перечитываются через `querySkuBidPrice` пачками до 200 SKU. `minBidPrice` сохраняется точной строкой в фэнях CNY (`36600` = `366,00 CNY`); только положительная цена означает предложение, а `has()` проверяет присутствие поля. `distStatus` недействителен; отсутствие положительной цены или SKU в ценовой/фильтрованной выборке не доказывает снятие.
+
+Начиная с `0.3.2`, товарные фильтры в `querySpuList`, `querySkuList`, `querySkuDetail` и `querySkuBidPrice` принимают знаковые 64-битные ID как PHP `int` или десятичные строки. SDK отправляет их целыми JSON-числами и возвращает товарные ID строками со знаком. Курсоры страниц остаются неотрицательными.
 
 ```php
 use Muscobytes\Poizon\PoizonClient;

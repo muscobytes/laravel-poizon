@@ -99,6 +99,8 @@ use Illuminate\Support\Facades\Http;
 use Muscobytes\Poizon\Contracts\CatalogRequestAdmission;
 use Muscobytes\Poizon\Data\AuthorizationReference;
 use Muscobytes\Poizon\Data\CatalogRequestAttempt;
+use Muscobytes\Poizon\Data\Requests\SkuDetailQuery;
+use Muscobytes\Poizon\Data\Requests\SkuPriceQuery;
 use Muscobytes\Poizon\Data\TokenSet;
 use Muscobytes\Poizon\Enums\Operation;
 use Muscobytes\Poizon\Enums\RequestState;
@@ -181,9 +183,37 @@ if ($published === '' || version_compare($published, '0.3.0', '>=')) {
         }
     }
     echo "Catalog admission smoke passed.\n";
+    $app->forgetInstance(CatalogRequestAdmission::class);
+}
+if ($published === '' || version_compare($published, '0.3.2', '>=')) {
+    Http::fake([
+        '*querySkuDetail' => Http::response(['code' => 200, 'data' => ['skuList' => [['dwSpuId' => -1111, 'dwSkuId' => '-1112']]]]),
+        '*querySkuBidPrice' => Http::response(['code' => 200, 'data' => ['items' => [['dwSkuId' => '-1112'], ['dwSkuId' => 42]]]]),
+    ]);
+    $authorization = AuthorizationReference::forConnection('global');
+    $client = $app->make(PoizonClient::class);
+    $sku = $client->querySkuDetail($authorization, new SkuDetailQuery(dwSpuId: '-1111', dwSkuId: [-1112]))->data->skuList[0];
+    if ($sku->dwSpuId !== '-1111' || $sku->dwSkuId !== '-1112') {
+        throw new RuntimeException('The installed catalog API did not preserve signed SKU identifiers.');
+    }
+    $prices = $client->querySkuBidPrice($authorization, new SkuPriceQuery(['-9223372036854775808', '9223372036854775807']));
+    if (array_column($prices->data->items, 'dwSkuId') !== ['-1112', '42']) {
+        throw new RuntimeException('The installed catalog API did not preserve signed price identifiers.');
+    }
+    $detailRequests = Http::recorded(fn ($request) => str_ends_with($request->url(), '/querySkuDetail')
+        && ($request->data()['dwSpuId'] ?? null) === -1111 && ($request->data()['dwSkuId'] ?? null) === [-1112]);
+    $priceRequests = Http::recorded(fn ($request) => str_ends_with($request->url(), '/querySkuBidPrice')
+        && str_contains($request->body(), '"dwSkuIds":[-9223372036854775808,9223372036854775807]'));
+    if ($detailRequests->count() !== 1 || $priceRequests->count() !== 1) {
+        throw new RuntimeException('The installed catalog API did not send signed identifiers as JSON integers.');
+    }
+    echo "Signed catalog IDs smoke passed.\n";
 }
 echo 'Laravel version: '.Illuminate\Foundation\Application::VERSION."\n";
 echo 'Installed package version: '.$installed."\n";
+if ($published !== '') {
+    echo 'Installed package reference: '.Composer\InstalledVersions::getReference('muscobytes/laravel-poizon')."\n";
+}
 echo "Package installation smoke passed.\n";
 PHP);
     run([PHP_BINARY, 'check-package.php', $publishedVersion ?? '', $laravelVersion], $application);

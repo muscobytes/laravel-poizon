@@ -16,14 +16,18 @@ final class InputValidator
             if ($type === null || $value === null) {
                 throw new InvalidRequestException;
             }
-            if (in_array($type, ['longs', 'strings', 'empty_longs', 'empty_strings'], true)) {
+            if (in_array($type, ['signed_longs', 'strings', 'empty_longs', 'empty_strings'], true)) {
                 $emptyAllowed = str_starts_with($type, 'empty_');
                 if (! is_array($value) || ! array_is_list($value) || (! $emptyAllowed && $value === []) || (($emptyAllowed || $key === 'dwSkuIds') && count($value) > 200)) {
                     throw new InvalidRequestException;
                 }
                 $items = [];
                 foreach ($value as $item) {
-                    $items[] = str_ends_with($type, 'longs') ? self::long($item) : self::string($item);
+                    $items[] = match ($type) {
+                        'signed_longs' => self::long($item, signed: true),
+                        'empty_longs' => self::long($item),
+                        default => self::string($item),
+                    };
                 }
                 $parameters[$key] = $items;
             } elseif ($type === 'string') {
@@ -32,8 +36,8 @@ final class InputValidator
                 if (! is_bool($value)) {
                     throw new InvalidRequestException;
                 }
-            } elseif ($type === 'long') {
-                $parameters[$key] = self::long($value);
+            } elseif ($type === 'long' || $type === 'signed_long') {
+                $parameters[$key] = self::long($value, signed: $type === 'signed_long');
             } else {
                 if (! is_int($value) || $value < 1 || $value > match ($type) {
                     'page' => 2000, 'order_page' => 200, default => PHP_INT_MAX
@@ -46,13 +50,16 @@ final class InputValidator
         return $parameters;
     }
 
-    public static function long(#[\SensitiveParameter] mixed $value): int
+    public static function long(#[\SensitiveParameter] mixed $value, bool $signed = false): int
     {
-        if ((! is_int($value) && ! is_string($value)) || ! preg_match('/^\d{1,19}$/D', (string) $value)) {
+        if ((! is_int($value) && ! is_string($value)) || ! preg_match($signed ? '/^-?\d{1,19}$/D' : '/^\d{1,19}$/D', (string) $value)) {
             throw new InvalidRequestException;
         }
-        $digits = ltrim((string) $value, '0');
-        if (strlen($digits) > strlen((string) PHP_INT_MAX) || (strlen($digits) === strlen((string) PHP_INT_MAX) && strcmp($digits, (string) PHP_INT_MAX) > 0)) {
+        $value = (string) $value;
+        $negative = $value[0] === '-';
+        $digits = ltrim($negative ? substr($value, 1) : $value, '0');
+        $limit = $negative ? substr((string) PHP_INT_MIN, 1) : (string) PHP_INT_MAX;
+        if (strlen($digits) > strlen($limit) || (strlen($digits) === strlen($limit) && strcmp($digits, $limit) > 0)) {
             throw new InvalidRequestException;
         }
 
